@@ -291,17 +291,20 @@ async function rankStats(db: D1Database, pid: string, save?: SaveShape): Promise
 
 /** 今日／本週／總榜名次與現在學力。dailyScore 只在計入今日排行的日戰時給。 */
 async function ranksFor(db: D1Database, pid: string, dayKey: string, weekKey: string, dailyScore: number | null): Promise<{ ranks: { daily: number | null; weekly: number | null; all: number | null }; xp: number | null; rankIdx: number; mastered: number; cleared: number }> {
-  const [dailyRank, weeklyRank, allRank, me] = await Promise.all([
+  const [dailyRank, weeklyRank, me] = await Promise.all([
     dailyScore !== null ? db.prepare("SELECT COUNT(*) + 1 AS r FROM daily_best WHERE day_key = ? AND score > ?").bind(dayKey, dailyScore).first<{ r: number }>() : Promise.resolve(null),
     db
       .prepare("SELECT COUNT(*) + 1 AS r FROM weekly_sum WHERE week_key = ? AND score > (SELECT COALESCE(score, 0) FROM weekly_sum WHERE pid = ? AND week_key = ?)")
       .bind(weekKey, pid, weekKey)
       .first<{ r: number }>(),
     // 總榜名次＝學力（對局入帳＋成就加成，players.prestige）；同學力再比對局入帳（2026-10-31 v2.10 成就併入學力，排行與段位一條尺）
-    db.prepare("SELECT COUNT(*) + 1 AS r FROM players x, (SELECT prestige, xp FROM players WHERE pid = ?) m WHERE x.games > 0 AND (x.prestige > m.prestige OR (x.prestige = m.prestige AND x.xp > m.xp))").bind(pid).first<{ r: number }>(),
-    db.prepare("SELECT xp, mastered, cleared, rank_idx FROM players WHERE pid = ?").bind(pid).first<{ xp: number; mastered: number; cleared: number; rank_idx: number }>(),
+    // Count disjoint ranges and read the player from the same snapshot.
+    db.prepare("SELECT p.xp, p.mastered, p.cleared, p.rank_idx, 1 + (SELECT COUNT(*) FROM players x WHERE x.prestige > p.prestige AND x.games > 0) + (SELECT COUNT(*) FROM players x WHERE x.prestige = p.prestige AND x.xp > p.xp AND x.games > 0) AS r FROM players p WHERE p.pid = ?")
+      .bind(pid)
+      .first<{ xp: number; mastered: number; cleared: number; rank_idx: number; r: number }>(),
   ]);
-  return { ranks: { daily: dailyRank?.r ?? null, weekly: weeklyRank?.r ?? null, all: allRank?.r ?? null }, xp: me?.xp ?? null, rankIdx: me?.rank_idx ?? 0, mastered: me?.mastered ?? 0, cleared: me?.cleared ?? 0 };
+  // COUNT(*) + 1 also returned 1 when the player was missing.
+  return { ranks: { daily: dailyRank?.r ?? null, weekly: weeklyRank?.r ?? null, all: me?.r ?? 1 }, xp: me?.xp ?? null, rankIdx: me?.rank_idx ?? 0, mastered: me?.mastered ?? 0, cleared: me?.cleared ?? 0 };
 }
 
 async function leaderboard(request: Request, env: Env): Promise<Response> {

@@ -8,6 +8,13 @@ import { TIER_LABEL, type CardMeta, type Tier } from "../engine/types";
 const TIERS: Tier[] = ["SSR", "SR", "R", "N"];
 const PAGE = 24;
 
+// React 19 在移除 ref 前呼叫清理函式，讓原生對話框把焦點交還開卡按鈕。
+function showDetail(dialog: HTMLDialogElement | null) {
+  if (!dialog) return;
+  dialog.showModal();
+  return () => dialog.close();
+}
+
 interface Zone {
   id: string;
   name: string;
@@ -125,7 +132,7 @@ export function Codex() {
       })}
 
       {open && openBeast && (
-        <div className="modal" role="dialog" aria-modal="true" onClick={() => setOpen(null)}>
+        <dialog ref={showDetail} className="modal" aria-label={`${open.w} · 圖鑑詳情`} onCancel={() => setOpen(null)} onClick={() => setOpen(null)}>
           <div className={`modal-card detail tier-${open.tier}`} onClick={(e) => e.stopPropagation()}>
             <button type="button" className="btn-ghost modal-close" onClick={() => setOpen(null)} aria-label="關閉">
               ✕
@@ -166,7 +173,7 @@ export function Codex() {
               )}
             </p>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

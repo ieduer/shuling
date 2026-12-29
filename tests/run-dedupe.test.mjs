@@ -30,7 +30,14 @@ function fakeDb() {
     if (sql.startsWith("SELECT SUM(a.correct) AS ok, COUNT(*) - SUM(a.correct) AS bad FROM arena_answers a JOIN arena_runs r")) { const [pid] = a; const ids = new Set(runs.filter((r) => r.pid === pid).map((r) => r.id)); const by = new Map(); for (const x of answers) if (ids.has(x.run_id)) { const t = by.get(x.card) || { ok: 0, bad: 0 }; if (x.correct) t.ok++; else t.bad++; by.set(x.card, t); } return [...by.values()]; }
     if (sql.startsWith("SELECT DISTINCT scope FROM arena_runs WHERE pid = ? AND mode = 'lesson' AND correct = total AND total >= 3")) { const [pid] = a; return [...new Set(runs.filter((r) => r.pid === pid && r.mode === "lesson" && r.correct === r.total && r.total >= 3).map((r) => r.scope))].map((scope) => ({ scope })); }
     if (sql.startsWith("UPDATE players SET mastered = ?, cleared = ?, rank_idx = ?, prestige = ? WHERE pid = ?")) { const [mastered, cleared, rank_idx, prestige, pid] = a; Object.assign(players.get(pid), { mastered, cleared, rank_idx, prestige }); return null; }
-    if (sql.startsWith("SELECT xp, mastered, cleared, rank_idx FROM players")) { const [pid] = a; const p = players.get(pid); return p ? { xp: p.xp, mastered: p.mastered, cleared: p.cleared, rank_idx: p.rank_idx } : null; }
+    if (sql.startsWith("SELECT p.xp, p.mastered, p.cleared, p.rank_idx,")) {
+      const [pid] = a;
+      const p = players.get(pid);
+      if (!p) return null;
+      const ahead = [...players.values()].filter((x) =>
+        x.games > 0 && (x.prestige > p.prestige || (x.prestige === p.prestige && x.xp > p.xp)));
+      return { xp: p.xp, mastered: p.mastered, cleared: p.cleared, rank_idx: p.rank_idx, r: ahead.length + 1 };
+    }
     if (sql.startsWith("SELECT id, score, correct, scored FROM arena_runs")) { const [pid, mode, scope, seed, started] = a; return runs.find((r) => r.pid === pid && r.mode === mode && r.scope === scope && r.seed === seed && r.created_at - r.duration_ms === started) ?? null; }
     if (sql.startsWith("SELECT score FROM daily_best")) { const [pid, day] = a; return dailyBest.find((d) => d.pid === pid && d.day_key === day) ?? null; }
     if (sql.startsWith("INSERT INTO arena_runs")) { const [id, pid, mode, scope, seed, day_key, week_key, score, correct, total, max_combo, duration_ms, scored, bank_v, created_at] = a; runs.push({ id, pid, mode, scope, seed, day_key, week_key, score, correct, total, max_combo, duration_ms, scored, bank_v, created_at }); return null; }
@@ -40,7 +47,6 @@ function fakeDb() {
     if (sql.startsWith("INSERT INTO weekly_sum")) { const [pid, week_key, score] = a; const k = pid + "|" + week_key; const w = weekly.get(k); if (w) { w.score += score; w.games += 1; } else weekly.set(k, { pid, week_key, score, games: 1 }); return null; }
     if (sql.startsWith("SELECT COUNT(*) + 1 AS r FROM daily_best")) { const [day, score] = a; return { r: dailyBest.filter((d) => d.day_key === day && d.score > score).length + 1 }; }
     if (sql.startsWith("SELECT COUNT(*) + 1 AS r FROM weekly_sum")) { const [week, pid] = a; const mine = weekly.get(pid + "|" + week)?.score ?? 0; return { r: [...weekly.values()].filter((w) => w.week_key === week && w.score > mine).length + 1 }; }
-    if (sql.startsWith("SELECT COUNT(*) + 1 AS r FROM players x, (SELECT prestige, xp FROM players WHERE pid = ?) m")) { const [pid] = a; const mine = players.get(pid)?.xp ?? 0; return { r: [...players.values()].filter((p) => p.xp > mine).length + 1 }; }
     if (sql.startsWith("SELECT xp FROM players")) { const [pid] = a; const p = players.get(pid); return p ? { xp: p.xp } : null; }
     if (sql.startsWith("SELECT DISTINCT a.q FROM arena_answers a JOIN arena_runs r")) { const [pid] = a; const ids = new Set(); for (const r of runs) if (r.pid === pid) for (const x of answers.filter((y) => y.run_id === r.id && y.correct)) ids.add(x.q); return [...ids].map((q) => ({ q })); } // v2.9 題海
     if (sql.startsWith("SELECT xp, uc_slug FROM players")) { const [pid] = a; const p = players.get(pid); return p ? { xp: p.xp, uc_slug: p.uc_slug ?? null } : null; } // v2.8 rankStats 也看是否連結帳號

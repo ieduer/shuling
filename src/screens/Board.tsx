@@ -3,6 +3,8 @@ import { fetchBoard, type BoardResult } from "../engine/api";
 import { RANKS, emptyStats, rankOf } from "../engine/score";
 import { RankEmblem } from "../components/RankEmblem";
 import { useProgress } from "../engine/progress";
+import { useSync } from "../lib/cloud";
+import { playerKey } from "./playerKey";
 import { TotalBoard } from "./TotalBoard";
 
 type Period = "daily" | "weekly" | "all" | "total";
@@ -18,22 +20,9 @@ const rankIdxOf = (r: { xp: number; rankIdx?: number }): number => r.rankIdx ?? 
 
 export function Board() {
   const [period, setPeriod] = useState<Period>("daily");
-  const [data, setData] = useState<Record<string, BoardResult | null | "loading">>({ daily: "loading", weekly: "loading", all: "loading" });
   const p = useProgress();
-
-  useEffect(() => {
-    if (period === "total") return;
-    let alive = true;
-    setData((d) => ({ ...d, [period]: "loading" }));
-    fetchBoard(period)
-      .then((r) => alive && setData((d) => ({ ...d, [period]: r })))
-      .catch(() => alive && setData((d) => ({ ...d, [period]: null })));
-    return () => {
-      alive = false;
-    };
-  }, [period]);
-
-  const cur = period === "total" ? null : data[period];
+  const sync = useSync();
+  const scope = playerKey(p.owner, sync);
 
   return (
     <div className="board">
@@ -48,6 +37,32 @@ export function Board() {
         </div>
       </header>
 
+      {scope === null ? (
+        <p className="muted board-empty" role="status">{sync.status === "syncing" ? "正在切換帳號…" : "請先在「我的」重新同步進度"}</p>
+      ) : (
+        <BoardRows key={period + scope} period={period} />
+      )}
+    </div>
+  );
+}
+
+function BoardRows({ period }: { period: Period }) {
+  const p = useProgress();
+  const [cur, setData] = useState<BoardResult | null | "loading">("loading");
+
+  useEffect(() => {
+    if (period === "total") return;
+    let alive = true;
+    fetchBoard(period)
+      .then((r) => alive && setData(r))
+      .catch(() => alive && setData(null));
+    return () => {
+      alive = false;
+    };
+  }, [period]);
+
+  return (
+    <>
       {period === "total" ? (
         <TotalBoard />
       ) : cur === "loading" ? (
@@ -96,6 +111,6 @@ export function Board() {
           <p className="board-foot">{cur.players} 位書生</p>
         </>
       )}
-    </div>
+    </>
   );
 }

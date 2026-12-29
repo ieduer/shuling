@@ -18,7 +18,8 @@ import { dayKey } from "../engine/rng";
 export function Home({ onStart, onNav, progress }: { onStart: (r: RunRequest) => void; onNav: (t: Tab) => void; progress: Progress }) {
   const today = dayKey();
   const dailyDone = progress.daily[today];
-  const [stats, setStats] = useState<StatsResult | null>(null);
+  const [snapshot, setSnapshot] = useState<{ day: string; data: StatsResult } | null>(null);
+  const stats = snapshot?.day === today ? snapshot.data : null;
   const regions = useMemo(() => journeyRegions(), []);
   const cur = currentRegion(regions, progress);
   const rg = regions[cur.r];
@@ -27,8 +28,11 @@ export function Home({ onStart, onNav, progress }: { onStart: (r: RunRequest) =>
   const guardian = rg ? beastById(rg.region.guardian) : undefined;
 
   useEffect(() => {
+    let active = true;
     fetchStats()
-      .then((r) => setStats(r && Array.isArray(r.hot) ? r : null))
+      .then((r) => {
+        if (active) setSnapshot(r && Array.isArray(r.hot) ? { day: today, data: r } : null);
+      })
       .catch(() => undefined);
     const chunks = new Set<string>();
     for (const id of planDaily(today)) {
@@ -37,6 +41,7 @@ export function Home({ onStart, onNav, progress }: { onStart: (r: RunRequest) =>
     }
     prefetchChunks([...chunks, ...(rg ? rg.region.books : [])]);
     warm([art.bg.battle, ...(rg ? [rg.region.map] : [])]);
+    return () => { active = false; };
   }, [today, rg]);
 
   const mastered = useMemo(() => Object.values(progress.cards || {}).filter((c) => c && c.masteredAt).length, [progress.cards]);
